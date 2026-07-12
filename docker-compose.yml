@@ -1,0 +1,51 @@
+services:
+  # ---------------------------------------------------------
+  # The database. We use the "pgvector/pgvector" image because
+  # it's plain Postgres with the vector extension pre-installed
+  # -- saves you from compiling it yourself.
+  # ---------------------------------------------------------
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: ops_copilot_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-copilot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-copilot}
+      POSTGRES_DB: ${POSTGRES_DB:-ops_copilot}
+    ports:
+      - "5432:5432"
+    volumes:
+      # This keeps your data even if the container is removed.
+      - pgdata:/var/lib/postgresql/data
+      # This SQL file auto-runs the FIRST time the container starts.
+      - ./app/db/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-copilot} -d ${POSTGRES_DB:-ops_copilot}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ---------------------------------------------------------
+  # Your FastAPI + LangGraph application.
+  # ---------------------------------------------------------
+  app:
+    build:
+      context: ./app
+    container_name: ops_copilot_app
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      # "db" here is the service name above -- Docker lets
+      # containers find each other by service name automatically.
+      DATABASE_URL: postgresql://${POSTGRES_USER:-copilot}:${POSTGRES_PASSWORD:-copilot}@db:5432/${POSTGRES_DB:-ops_copilot}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./app:/app   # live-reload during development
+
+volumes:
+  pgdata:
